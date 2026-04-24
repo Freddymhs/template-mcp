@@ -1,0 +1,50 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { registerServerInfoResource } from '../server-info.resource.js';
+
+describe('server-info resource', () => {
+  let client: Client;
+
+  beforeEach(async () => {
+    const server = new McpServer({ name: 'test', version: '0.0.1' });
+    registerServerInfoResource(server);
+
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+
+    await server.connect(serverTransport);
+
+    client = new Client({ name: 'test-client', version: '0.0.1' });
+    await client.connect(clientTransport);
+  });
+
+  it('lists the server-info resource', async () => {
+    const { resources } = await client.listResources();
+    const info = resources.find((r) => r.uri === 'info://server');
+
+    expect(info).toBeDefined();
+    expect(info!.name).toBe('server-info');
+  });
+
+  it('returns valid server info JSON', async () => {
+    const result = await client.readResource({ uri: 'info://server' });
+    const content = result.contents[0];
+
+    expect(content).toBeDefined();
+    expect(content!.mimeType).toBe('application/json');
+
+    const textContent = content as {
+      uri: string;
+      text: string;
+      mimeType?: string;
+    };
+    const data = JSON.parse(textContent.text);
+    expect(data.name).toBe('template-mcp');
+    expect(data.version).toBe('1.0.0');
+    expect(data.nodeVersion).toBeDefined();
+    expect(data.timestamp).toBeDefined();
+    expect(typeof data.uptime).toBe('number');
+  });
+});
