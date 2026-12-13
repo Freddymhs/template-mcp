@@ -1,0 +1,15 @@
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+.git/
+.github/
+.husky/
+.claude/
+node_modules/
+dist/
+coverage/
+*.log
+README.md
+elevator_speech.md

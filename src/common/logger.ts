@@ -8,12 +8,14 @@ import { env } from '@config/env.js';
 export const logger = pino(
   {
     level: env.logLevel,
-    ...(env.nodeEnv !== 'production' && {
+    // pino-pretty corre en un worker thread: solo en desarrollo (en tests
+    // dejaría el proceso abierto y en producción el JSON crudo es lo útil).
+    ...(env.nodeEnv === 'development' && {
       transport: {
         target: 'pino-pretty',
         options: { colorize: true, destination: 2 },
       },
     }),
   },
-  env.nodeEnv === 'production' ? pino.destination(2) : undefined,
+  env.nodeEnv === 'development' ? undefined : pino.destination(2),
 );

@@ -1,45 +1,51 @@
-import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { env, TRANSPORT_HTTP } from '@config/index.js';
+import { env, SHUTDOWN_TIMEOUT_MS, TRANSPORT_HTTP } from '@config/index.js';
 import { logger } from '@common/logger.js';
-import { createServer } from './server.js';
+import {
+  startHttpTransport,
+  startStdioTransport,
+  type RunningTransport,
+} from './transports/index.js';
+
+const SHUTDOWN_SIGNALS = ['SIGINT', 'SIGTERM'] as const;
+
+function startTransport(): Promise<RunningTransport> {
+  if (env.transport === TRANSPORT_HTTP) {
+    return startHttpTransport({
+      host: env.host,
+      port: env.port,
+      allowedHosts: env.allowedHosts,
+    });
+  }
+  return startStdioTransport();
+}
+
+// Cierra sesiones y conexiones abiertas; si tarda más que el timeout, sale igual.
+function registerShutdown(running: RunningTransport): void {
+  const shutdown = (signal: string): void => {
+    logger.info({ signal }, 'Shutting down MCP server');
+    const forceExit = setTimeout(() => {
+      logger.error('Shutdown timed out, forcing exit');
+      process.exit(1);
+    }, SHUTDOWN_TIMEOUT_MS);
+    forceExit.unref();
+
+    running
+      .close()
+      .then(() => process.exit(0))
+      .catch((error: unknown) => {
+        logger.error(error, 'Error during shutdown');
+        process.exit(1);
+      });
+  };
+
+  for (const signal of SHUTDOWN_SIGNALS) {
+    process.once(signal, () => shutdown(signal));
+  }
+}
 
 async function main(): Promise<void> {
-  const server = createServer();
-
-  if (env.transport === TRANSPORT_HTTP) {
-    const { StreamableHTTPServerTransport } =
-      await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
-    const { createServer: createHttpServer } = await import('node:http');
-
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: () => crypto.randomUUID(),
-    });
-
-    await server.connect(transport);
-
-    const httpServer = createHttpServer(async (req, res) => {
-      if (req.method === 'POST' && req.url === '/mcp') {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) {
-          chunks.push(chunk as Buffer);
-        }
-        const body = JSON.parse(Buffer.concat(chunks).toString());
-        await transport.handleRequest(req, res, body);
-      } else {
-        res.writeHead(404).end();
-      }
-    });
-
-    httpServer.listen(env.port, () => {
-      logger.info(
-        `MCP server (HTTP) listening on http://localhost:${env.port}/mcp`,
-      );
-    });
-  } else {
-    const transport = new StdioServerTransport();
-    await server.connect(transport);
-    logger.info('MCP server running via stdio');
-  }
+  const running = await startTransport();
+  registerShutdown(running);
 }
 
 main().catch((error: unknown) => {

@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { toolSuccess } from '@common/errors.js';
 
 export function registerGreetTool(server: McpServer): void {
   server.registerTool(
@@ -33,11 +34,7 @@ export function registerGreetTool(server: McpServer): void {
         enthusiastic: `WOW, ${name}! So awesome to meet you! This is going to be GREAT!`,
       } as const;
 
-      const greeting = greetings[style];
-
-      return {
-        content: [{ type: 'text' as const, text: greeting }],
-      };
+      return toolSuccess(greetings[style]);
     },
   );
 }
